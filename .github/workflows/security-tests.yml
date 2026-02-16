@@ -1,0 +1,98 @@
+name: Security Tests (OWASP ZAP)
+
+on:
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "0 2 * * 1" # Weekly Monday 2 AM UTC
+  workflow_dispatch:
+    inputs:
+      scan_type:
+        description: "Type of security scan"
+        required: true
+        default: "baseline"
+        type: choice
+        options:
+          - baseline
+          - full
+          - api
+          - auth
+
+env:
+  TARGET_URL: ${{ vars.TARGET_URL || 'http://localhost:3000' }}
+  API_SPEC_URL: ${{ vars.API_SPEC_URL || 'http://localhost:3001/api/docs/openapi.json' }}
+
+jobs:
+  baseline-scan:
+    name: "ZAP ${{ github.event.inputs.scan_type || 'baseline' }} Scan"
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run ZAP Baseline Scan
+        if: ${{ github.event.inputs.scan_type == 'baseline' || github.event.inputs.scan_type == '' }}
+        uses: zaproxy/action-baseline@v0.14.0
+        with:
+          target: ${{ env.TARGET_URL }}
+          rules_file_name: "configs/baseline-rules.conf"
+          allow_issue_writing: false
+
+      - name: Run ZAP Full Scan
+        if: ${{ github.event.inputs.scan_type == 'full' }}
+        uses: zaproxy/action-full-scan@v0.12.0
+        with:
+          target: ${{ env.TARGET_URL }}
+          rules_file_name: "configs/full-scan-rules.conf"
+          allow_issue_writing: false
+
+      - name: Run ZAP API Scan
+        if: ${{ github.event.inputs.scan_type == 'api' }}
+        uses: zaproxy/action-api-scan@v0.9.0
+        with:
+          target: ${{ env.API_SPEC_URL }}
+          format: openapi
+          rules_file_name: "configs/api-rules.conf"
+          allow_issue_writing: false
+
+      - name: Parse scan results
+        if: always()
+        run: node scripts/report-parser.js
+
+      - name: Upload reports
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: zap-security-report-${{ github.event.inputs.scan_type || 'baseline' }}
+          path: reports/
+          retention-days: 30
+
+      - name: Comment PR with security findings
+        if: failure() && github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const summary = JSON.parse(fs.readFileSync('reports/summary.json', 'utf8'));
+            const body = `## Security Scan Results\n\n` +
+              `**Total alerts:** ${summary.total}\n\n` +
+              (summary.failingAlerts.length > 0
+                ? `**Failing (High/Critical):**\n${summary.failingAlerts.map(a => '- ' + a).join('\n')}\n\n`
+                : '') +
+              `See [artifacts](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}) for full report.`;
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body
+            });

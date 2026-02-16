@@ -1,0 +1,21 @@
+{
+  "name": "zap-security-tests",
+  "version": "1.0.0",
+  "description": "DAST security testing framework using OWASP ZAP",
+  "scripts": {
+    "scan:baseline": "docker run --rm -v $(pwd):/zap/wrk -t ghcr.io/zaproxy/zaproxy:stable zap-baseline.py -t $TARGET_URL -c configs/baseline-rules.conf -J reports/baseline-report.json -r reports/baseline-report.html",
+    "scan:full": "docker run --rm -v $(pwd):/zap/wrk -t ghcr.io/zaproxy/zaproxy:stable zap-full-scan.py -t $TARGET_URL -c configs/full-scan-rules.conf -J reports/full-report.json -r reports/full-report.html",
+    "scan:api": "docker run --rm -v $(pwd):/zap/wrk -t ghcr.io/zaproxy/zaproxy:stable zap-api-scan.py -t $API_SPEC_URL -f openapi -c configs/api-rules.conf -J reports/api-report.json -r reports/api-report.html",
+    "scan:auth": "node scans/auth/authenticated-scan.js",
+    "report:summary": "node scripts/report-parser.js",
+    "lint": "eslint scans/ scripts/"
+  },
+  "devDependencies": {
+    "eslint": "^9.19.0",
+    "prettier": "^3.4.2",
+    "zap-api-nodejs": "^0.4.0"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}
